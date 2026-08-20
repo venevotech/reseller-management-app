@@ -6,26 +6,32 @@ import { BottomNav } from './components/BottomNav';
 import { OrderEntryForm } from './components/reseller/OrderEntryForm';
 import { MyOrdersView } from './components/reseller/MyOrdersView';
 import { DailyReportsView } from './components/reseller/DailyReportsView';
+import { UnifiedLoginPage } from './components/auth/UnifiedLoginPage';
+import { ResellerHeader } from './components/reseller/ResellerHeader';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { AdminOrdersManager } from './components/admin/AdminOrdersManager';
 import { ProductsManager } from './components/admin/ProductsManager';
 import { ResellersManager } from './components/admin/ResellersManager';
 import { AdSpendManager } from './components/admin/AdSpendManager';
 import { AdminReportsManager } from './components/admin/AdminReportsManager';
-import { AdminLoginPage } from './components/admin/AdminLoginPage';
 import { CourierScannerModal } from './components/common/CourierScannerModal';
 import { LoginModal } from './components/common/LoginModal';
-import { AdminAuthProvider, useAdminAuth } from './context/AdminAuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { RefreshCw, ShoppingBag } from 'lucide-react';
 
 function AppContent() {
-  const { isAdminAuthenticated, adminUser, isLoading: isAuthLoading, logoutAdmin } = useAdminAuth();
+  const {
+    isAdminAuthenticated,
+    adminUser,
+    isResellerAuthenticated,
+    resellerUser,
+    isLoading: isAuthLoading,
+    logoutAdmin,
+    logoutReseller,
+    setDirectReseller
+  } = useAuth();
 
-  // Current User (Reseller or Admin)
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [resellerUser, setResellerUser] = useState<User | null>(null);
-
-  // Routing State
+  // Current Route State
   const [currentPath, setCurrentPath] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       return window.location.pathname || '/';
@@ -33,15 +39,15 @@ function AppContent() {
     return '/';
   });
 
-  // Reseller Sub-Tabs: 'entry' | 'orders' | 'reports'
-  const [resellerTab, setResellerTab] = useState<'entry' | 'orders' | 'reports'>('entry');
+  // Reseller Sub-Tabs: 'entry' | 'orders' | 'reports' | 'login'
+  const [resellerTab, setResellerTab] = useState<'entry' | 'orders' | 'reports' | 'login'>('entry');
   // Admin Sub-Tabs: 'overview' | 'orders' | 'products' | 'resellers' | 'ad-spend' | 'reports'
   const [adminTab, setAdminTab] = useState<string>('overview');
 
-  // Global Data
+  // Global App Data
   const [products, setProducts] = useState<Product[]>([]);
   const [ordersCount, setOrdersCount] = useState<number>(0);
-  const [loadingApp, setLoadingApp] = useState(true);
+  const [loadingProducts, setLoadingProducts] = useState(true);
 
   // Modals
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
@@ -64,7 +70,7 @@ function AppContent() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Parse path to set tabs
+  // Sync internal state with URL paths
   useEffect(() => {
     if (currentPath.startsWith('/admin')) {
       if (currentPath === '/admin/orders') setAdminTab('orders');
@@ -78,51 +84,40 @@ function AppContent() {
       } else {
         setAdminTab('overview');
       }
+    } else {
+      if (currentPath === '/my-orders') setResellerTab('orders');
+      else if (currentPath === '/daily-reports') setResellerTab('reports');
+      else if (currentPath === '/reseller/login' || currentPath === '/login') setResellerTab('login');
+      else setResellerTab('entry');
     }
   }, [currentPath]);
 
-  // Initial App Load
+  // Initial Product Data Load
   useEffect(() => {
-    const initialize = async () => {
-      setLoadingApp(true);
+    const fetchCatalog = async () => {
+      setLoadingProducts(true);
       try {
-        // Fetch active products
         const prods = await api.getProducts();
         setProducts(prods);
-
-        // Fetch users to set active default reseller
-        const users = await api.getUsers();
-        if (users.length > 0) {
-          const defaultReseller = users.find(u => u.role === 'reseller' && u.status === 'active') || users[0];
-          setResellerUser(defaultReseller);
-          setCurrentUser(defaultReseller);
-
-          if (defaultReseller) {
-            const ordersRes = await api.getOrders({ resellerId: defaultReseller.uid });
-            setOrdersCount(ordersRes.orders.length);
-          }
-        }
       } catch (e) {
-        console.error('Initialization error:', e);
+        console.error('Error loading products catalog:', e);
       } finally {
-        setLoadingApp(false);
+        setLoadingProducts(false);
       }
     };
-    initialize();
+    fetchCatalog();
   }, []);
 
-  // Sync current user when Admin auth status changes
+  // Load orders count for current reseller
   useEffect(() => {
-    if (currentPath.startsWith('/admin')) {
-      if (isAdminAuthenticated && adminUser) {
-        setCurrentUser(adminUser);
-      }
+    if (resellerUser) {
+      api.getOrders({ resellerId: resellerUser.uid })
+        .then(res => setOrdersCount(res.orders.length))
+        .catch(() => {});
     } else {
-      if (resellerUser) {
-        setCurrentUser(resellerUser);
-      }
+      setOrdersCount(0);
     }
-  }, [currentPath, isAdminAuthenticated, adminUser, resellerUser]);
+  }, [resellerUser]);
 
   const handleAdminTabChange = (tabId: string) => {
     if (tabId === 'courier') {
@@ -139,33 +134,35 @@ function AppContent() {
 
   const handleAdminLogout = async () => {
     await logoutAdmin();
-    if (resellerUser) {
-      setCurrentUser(resellerUser);
-    }
-    navigate('/admin/login');
+    navigate('/login');
   };
 
-  const handleOrderCreated = (newOrder: Order) => {
+  const handleResellerLogout = async () => {
+    await logoutReseller();
+    navigate('/login');
+  };
+
+  const handleOrderCreated = (_newOrder: Order) => {
     setOrdersCount(prev => prev + 1);
   };
 
-  if (loadingApp || isAuthLoading) {
+  if (isAuthLoading || loadingProducts) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/50 to-indigo-50/30 flex flex-col items-center justify-center text-slate-900 p-4">
-        <div className="w-14 h-14 rounded-2xl bg-blue-600 flex items-center justify-center mb-4 shadow-xl shadow-blue-600/30 animate-bounce">
-          <ShoppingBag className="w-7 h-7 text-white" />
+        <div className="w-14 h-14 rounded-2xl bg-blue-600 flex items-center justify-center mb-4 shadow-xl shadow-blue-600/30 animate-bounce text-white">
+          <ShoppingBag className="w-7 h-7" />
         </div>
         <h2 className="text-lg font-bold tracking-tight text-slate-900">Reseller Hub</h2>
         <p className="text-xs text-slate-500 mt-1 flex items-center gap-2">
           <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />
-          <span>Verifying authentication & loading catalog...</span>
+          <span>Loading workspace...</span>
         </p>
       </div>
     );
   }
 
   // =========================================================================
-  // ROUTE PROTECTION & VIEW DETERMINATION
+  // ROUTE LOGIC: ADMIN PATHS
   // =========================================================================
   const isAdminRoute = currentPath.startsWith('/admin');
   const isAdminLoginPage = currentPath === '/admin/login';
@@ -173,19 +170,34 @@ function AppContent() {
   // 1. Unauthenticated user trying to access any /admin/* route (or on /admin/login)
   if (isAdminRoute && !isAdminAuthenticated) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/50 to-indigo-50/30 text-slate-900 flex flex-col antialiased selection:bg-blue-500/20 selection:text-blue-900">
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/50 to-indigo-50/30 text-slate-900 flex flex-col antialiased selection:bg-blue-500/20 selection:text-blue-900 pb-20">
         <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5">
-          <AdminLoginPage
-            onLoginSuccess={(loggedUser) => {
-              setCurrentUser(loggedUser);
-              navigate('/admin/dashboard');
+          <UnifiedLoginPage
+            initialRole="admin"
+            onResellerLoginSuccess={(user) => {
+              setDirectReseller(user);
+              setResellerTab('entry');
+              navigate('/place-order');
             }}
-            onBackToPortal={() => {
-              if (resellerUser) setCurrentUser(resellerUser);
-              navigate('/');
+            onAdminLoginSuccess={() => {
+              navigate('/admin/dashboard');
             }}
           />
         </main>
+
+        <BottomNav
+          activeTab="login"
+          onSelectTab={(tab) => {
+            if (tab === 'login') {
+              navigate('/login');
+            } else {
+              setResellerTab(tab);
+              navigate(tab === 'orders' ? '/my-orders' : tab === 'reports' ? '/daily-reports' : '/place-order');
+            }
+          }}
+          isResellerLoggedIn={false}
+          ordersCount={0}
+        />
       </div>
     );
   }
@@ -201,20 +213,23 @@ function AppContent() {
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/50 to-indigo-50/30 text-slate-900 flex flex-col antialiased selection:bg-blue-500/20 selection:text-blue-900">
         {/* Top Navigation Header rendered for Admin */}
         <Navbar
-          currentUser={currentUser || adminUser}
+          currentUser={adminUser}
           currentRole="admin"
-          resellerTab={resellerTab}
-          onSelectResellerTab={setResellerTab}
+          resellerTab="entry"
+          onSelectResellerTab={(tab) => {
+            if (tab === 'orders') navigate('/my-orders');
+            else if (tab === 'reports') navigate('/daily-reports');
+            else navigate('/place-order');
+          }}
           adminTab={adminTab}
           onSelectAdminTab={handleAdminTabChange}
           onSwitchRole={(role) => {
             if (role === 'reseller') {
-              if (resellerUser) setCurrentUser(resellerUser);
-              navigate('/');
+              navigate('/place-order');
             }
           }}
           onOpenLoginModal={() => setIsLoginModalOpen(true)}
-          onOpenReportModal={() => setResellerTab('reports')}
+          onOpenReportModal={() => navigate('/daily-reports')}
           onLogout={handleAdminLogout}
         />
 
@@ -253,59 +268,113 @@ function AppContent() {
           onClose={() => setIsCourierScannerOpen(false)}
         />
 
-        {/* User Switch Modal if needed */}
+        {/* User Switch Modal */}
         <LoginModal
           isOpen={isLoginModalOpen}
           onClose={() => setIsLoginModalOpen(false)}
           onLoginSuccess={(user) => {
-            setCurrentUser(user);
+            setDirectReseller(user);
           }}
         />
       </div>
     );
   }
 
-  // 4. Default: Reseller View Portal (`/`)
+  // =========================================================================
+  // ROUTE LOGIC: RESELLER AUTHENTICATION & VIEWS
+  // =========================================================================
+
+  // 4. Unified Login Page View or Unauthenticated Access
+  const isExplicitLoginRoute = currentPath === '/reseller/login' || currentPath === '/login' || resellerTab === 'login';
+
+  if (!isResellerAuthenticated || !resellerUser || isExplicitLoginRoute) {
+    if (isResellerAuthenticated && resellerUser && isExplicitLoginRoute) {
+      // Already logged in, switch to place order view
+      setResellerTab('entry');
+      navigate('/place-order');
+    } else {
+      return (
+        <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/50 to-indigo-50/30 text-slate-900 flex flex-col antialiased selection:bg-blue-500/20 selection:text-blue-900 pb-20">
+          <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5">
+            <UnifiedLoginPage
+              initialRole="reseller"
+              onResellerLoginSuccess={(user) => {
+                setDirectReseller(user);
+                setResellerTab('entry');
+                navigate('/place-order');
+              }}
+              onAdminLoginSuccess={() => {
+                navigate('/admin/dashboard');
+              }}
+            />
+          </main>
+
+          {/* Bottom Nav on Login Screen */}
+          <BottomNav
+            activeTab="login"
+            onSelectTab={(tab) => {
+              if (tab === 'login') {
+                navigate('/login');
+              } else {
+                setResellerTab(tab);
+                navigate(tab === 'orders' ? '/my-orders' : tab === 'reports' ? '/daily-reports' : '/place-order');
+              }
+            }}
+            isResellerLoggedIn={false}
+            ordersCount={0}
+          />
+        </div>
+      );
+    }
+  }
+
+  // 5. Authenticated Reseller Portal Views (`/`, `/place-order`, `/my-orders`, `/daily-reports`)
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/50 to-indigo-50/30 text-slate-900 flex flex-col antialiased selection:bg-blue-500/20 selection:text-blue-900">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/50 to-indigo-50/30 text-slate-900 flex flex-col antialiased selection:bg-blue-500/20 selection:text-blue-900 pb-20">
+      {/* Sticky Reseller Top Bar Header */}
+      <ResellerHeader
+        currentUser={resellerUser}
+        onLogout={handleResellerLogout}
+        onSwitchAccount={() => setIsLoginModalOpen(true)}
+      />
+
       {/* Main Reseller Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5">
-        {currentUser && (
-          <div>
-            {resellerTab === 'entry' && (
-              <OrderEntryForm
-                currentUser={currentUser}
-                availableProducts={products}
-                onOrderCreated={handleOrderCreated}
-              />
-            )}
+        <div>
+          {resellerTab === 'entry' && (
+            <OrderEntryForm
+              currentUser={resellerUser}
+              availableProducts={products}
+              onOrderCreated={handleOrderCreated}
+            />
+          )}
 
-            {resellerTab === 'orders' && (
-              <MyOrdersView currentUser={currentUser} />
-            )}
+          {resellerTab === 'orders' && (
+            <MyOrdersView currentUser={resellerUser} />
+          )}
 
-            {resellerTab === 'reports' && (
-              <DailyReportsView currentUser={currentUser} />
-            )}
-          </div>
-        )}
+          {resellerTab === 'reports' && (
+            <DailyReportsView currentUser={resellerUser} />
+          )}
+        </div>
       </main>
 
       {/* Sticky Glassmorphic Bottom Navigation Bar */}
       <BottomNav
         activeTab={resellerTab}
         onSelectTab={(tab) => {
-          setResellerTab(tab);
-          navigate('/');
-        }}
-        onOpenAdminLogin={() => {
-          if (isAdminAuthenticated) {
-            navigate('/admin/dashboard');
+          if (tab === 'login') {
+            navigate('/login');
           } else {
-            navigate('/admin/login');
+            setResellerTab(tab);
+            if (tab === 'entry') navigate('/place-order');
+            else if (tab === 'orders') navigate('/my-orders');
+            else if (tab === 'reports') navigate('/daily-reports');
           }
         }}
-        isAdminLoggedIn={isAdminAuthenticated}
+        isResellerLoggedIn={true}
+        resellerName={resellerUser.name}
+        onResellerLogout={handleResellerLogout}
         ordersCount={ordersCount}
       />
 
@@ -320,8 +389,7 @@ function AppContent() {
         isOpen={isLoginModalOpen}
         onClose={() => setIsLoginModalOpen(false)}
         onLoginSuccess={(user) => {
-          setCurrentUser(user);
-          setResellerUser(user);
+          setDirectReseller(user);
         }}
       />
     </div>
@@ -330,8 +398,8 @@ function AppContent() {
 
 export default function App() {
   return (
-    <AdminAuthProvider>
+    <AuthProvider>
       <AppContent />
-    </AdminAuthProvider>
+    </AuthProvider>
   );
 }

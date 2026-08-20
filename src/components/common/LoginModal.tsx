@@ -3,13 +3,8 @@ import { User } from '../../types';
 import { api } from '../../lib/api';
 import {
   LogIn,
-  UserCheck,
-  Shield,
-  Phone,
-  Mail,
   RefreshCw,
   X,
-  CheckCircle2,
   AlertCircle
 } from 'lucide-react';
 
@@ -25,54 +20,59 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   onLoginSuccess
 }) => {
   const phoneOrEmailId = useId();
-  const [identifier, setIdentifier] = useState('sabigo.2003@gmail.com');
+  const [identifier, setIdentifier] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleLogin = async (idToUse?: string) => {
-    const val = idToUse || identifier;
-    if (!val.trim()) return;
+  const handleLogin = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!identifier.trim()) {
+      setError('Please enter your Name, Phone number, or Email.');
+      return;
+    }
 
     setLoading(true);
     setError(null);
     try {
-      const user = await api.login(val.trim());
+      const user = await api.login(identifier.trim());
       onLoginSuccess(user);
       onClose();
     } catch (err: any) {
-      setError(err.message || 'Login failed. User not found or disabled.');
+      setError(err.message || 'Login failed. Account not found or disabled.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-xs">
-      <div className="w-full max-w-md bg-white border border-gray-200 rounded-2xl p-5 sm:p-6 text-gray-900 shadow-xl space-y-4 animate-in fade-in">
-        <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-          <div className="flex items-center gap-2">
-            <LogIn className="w-5 h-5 text-emerald-600" />
-            <h3 className="font-bold text-sm sm:text-base text-gray-900">
-              Sign In to Reseller Management
-            </h3>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
+      <div className="w-full max-w-md bg-white border border-slate-200 rounded-3xl p-6 sm:p-7 text-slate-900 shadow-2xl space-y-4 animate-in fade-in">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center text-white">
+              <LogIn className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="font-bold text-sm sm:text-base text-slate-900">
+                Switch User Account
+              </h3>
+              <p className="text-[11px] text-slate-500">Sign in with another registered profile</p>
+            </div>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-700">
+          <button
+            onClick={onClose}
+            className="p-1 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleLogin();
-          }}
-          className="space-y-3.5 text-xs"
-        >
+        <form onSubmit={handleLogin} className="space-y-4 text-xs pt-1">
           <div>
-            <label htmlFor={phoneOrEmailId} className="block font-semibold text-gray-700 mb-1">
-              Email or Bangladesh Phone Number
+            <label htmlFor={phoneOrEmailId} className="block font-bold text-slate-700 mb-1.5">
+              Name, Phone, or Email
             </label>
             <input
               id={phoneOrEmailId}
@@ -80,13 +80,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               required
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="e.g. sabigo.2003@gmail.com or 01711223344"
-              className="w-full bg-gray-50 border border-gray-200 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 rounded-xl px-3 py-2 text-gray-900 placeholder-gray-400"
+              placeholder="e.g. 01811223344 or name"
+              className="w-full bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 rounded-2xl px-3.5 py-2.5 text-slate-900 placeholder-slate-400 font-medium transition-all text-xs"
             />
           </div>
 
           {error && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
               <span>{error}</span>
             </div>
@@ -95,62 +95,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-xs transition-all"
+            className="w-full py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-blue-600/25 transition-all"
           >
             {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
             <span>Sign In to Account</span>
           </button>
         </form>
-
-        {/* Quick Demo Switcher */}
-        <div className="pt-3 border-t border-gray-100">
-          <span className="text-[11px] text-gray-500 font-semibold block mb-2">
-            Quick Switch Demo Accounts:
-          </span>
-          <div className="space-y-1.5 text-xs">
-            <button
-              type="button"
-              onClick={() => handleLogin('sabigo.2003@gmail.com')}
-              className="w-full p-2.5 rounded-xl bg-gray-50 hover:bg-gray-100 border border-gray-200 text-left flex items-center justify-between transition-colors"
-            >
-              <div>
-                <span className="font-bold text-indigo-700 block">SabiGo Admin (Primary Account)</span>
-                <span className="text-[11px] text-gray-500">sabigo.2003@gmail.com</span>
-              </div>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold border border-indigo-200">
-                Admin
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleLogin('01711223344')}
-              className="w-full p-2.5 rounded-xl bg-gray-50 hover:bg-gray-100 border border-gray-200 text-left flex items-center justify-between transition-colors"
-            >
-              <div>
-                <span className="font-bold text-emerald-700 block">Tanvir Ahmed</span>
-                <span className="text-[11px] text-gray-500 font-mono">01711223344</span>
-              </div>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
-                Reseller
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleLogin('01822334455')}
-              className="w-full p-2.5 rounded-xl bg-gray-50 hover:bg-gray-100 border border-gray-200 text-left flex items-center justify-between transition-colors"
-            >
-              <div>
-                <span className="font-bold text-teal-700 block">Farzana Yasmin</span>
-                <span className="text-[11px] text-gray-500 font-mono">01822334455</span>
-              </div>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 font-semibold border border-teal-200">
-                Reseller
-              </span>
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );

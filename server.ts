@@ -95,12 +95,27 @@ interface AdminSession {
 
 const adminSessions = new Map<string, AdminSession>();
 
+// In-Memory Reseller Session Store
+interface ResellerSession {
+  sessionId: string;
+  user: User;
+  createdAt: number;
+  expiresAt: number;
+}
+
+const resellerSessions = new Map<string, ResellerSession>();
+
 // Cleanup expired sessions periodically
 setInterval(() => {
   const now = Date.now();
   for (const [id, session] of adminSessions.entries()) {
     if (session.expiresAt < now) {
       adminSessions.delete(id);
+    }
+  }
+  for (const [id, session] of resellerSessions.entries()) {
+    if (session.expiresAt < now) {
+      resellerSessions.delete(id);
     }
   }
 }, 30 * 60 * 1000);
@@ -126,118 +141,360 @@ async function startServer() {
 
   // Admin Login Endpoint (Username: Admin, Password: 151002055)
   app.post('/api/admin/login', (req: Request, res: Response) => {
-    const { username, password } = req.body || {};
+    try {
+      res.setHeader('Content-Type', 'application/json');
+      const { username, password } = req.body || {};
 
-    const configuredUsername = (process.env.ADMIN_USERNAME || 'Admin').trim();
-    const configuredPassword = (process.env.ADMIN_PASSWORD || '151002055').trim();
+      const configuredUsername = (process.env.ADMIN_USERNAME || 'Admin').trim();
+      const configuredPassword = (process.env.ADMIN_PASSWORD || '151002055').trim();
 
-    if (!username || !password) {
-      return res.status(400).json({
+      if (!username || !password) {
+        return res.status(400).json({
+          success: false,
+          error: 'Username and password are required'
+        });
+      }
+
+      const isUsernameMatch = String(username).trim().toLowerCase() === configuredUsername.toLowerCase();
+      const isPasswordMatch = String(password).trim() === configuredPassword;
+
+      if (!isUsernameMatch || !isPasswordMatch) {
+        return res.status(401).json({
+          success: false,
+          error: 'Invalid username or password'
+        });
+      }
+
+      // Retrieve or instantiate Super Admin account
+      let adminUser = db.users.find(u => u.role === 'admin');
+      if (!adminUser) {
+        adminUser = {
+          uid: 'usr-admin-01',
+          name: 'Admin',
+          phone: '01700000000',
+          email: 'sabigo.2003@gmail.com',
+          role: 'admin',
+          status: 'active',
+          createdAt: new Date().toISOString()
+        };
+        db.users.push(adminUser);
+        saveDatabase(db);
+      }
+
+      // Generate secure session token
+      const sessionId = 'adm_sess_' + crypto.randomBytes(32).toString('hex');
+      const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000; // 7 days
+
+      adminSessions.set(sessionId, {
+        sessionId,
+        username: configuredUsername,
+        user: adminUser,
+        createdAt: Date.now(),
+        expiresAt
+      });
+
+      // Set secure HTTP-only cookie
+      res.cookie('admin_session', sessionId, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+        path: '/'
+      });
+
+      return res.status(200).json({
+        success: true,
+        token: sessionId,
+        user: adminUser,
+        message: 'Admin authentication successful'
+      });
+    } catch (err: any) {
+      console.error('Admin Login Error:', err);
+      return res.status(500).json({
         success: false,
-        error: 'Username and password are required'
+        error: err?.message || 'Internal server error during authentication'
       });
     }
-
-    const isUsernameMatch = String(username).trim().toLowerCase() === configuredUsername.toLowerCase();
-    const isPasswordMatch = String(password).trim() === configuredPassword;
-
-    if (!isUsernameMatch || !isPasswordMatch) {
-      return res.status(401).json({
-        success: false,
-        error: 'Invalid username or password'
-      });
-    }
-
-    // Retrieve or instantiate Super Admin account
-    let adminUser = db.users.find(u => u.role === 'admin');
-    if (!adminUser) {
-      adminUser = {
-        uid: 'usr-admin-01',
-        name: 'Admin',
-        phone: '01700000000',
-        email: 'sabigo.2003@gmail.com',
-        role: 'admin',
-        status: 'active',
-        createdAt: new Date().toISOString()
-      };
-      db.users.push(adminUser);
-      saveDatabase(db);
-    }
-
-    // Generate secure session token
-    const sessionId = 'adm_sess_' + crypto.randomBytes(32).toString('hex');
-    const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000; // 7 days
-
-    adminSessions.set(sessionId, {
-      sessionId,
-      username: configuredUsername,
-      user: adminUser,
-      createdAt: Date.now(),
-      expiresAt
-    });
-
-    // Set secure HTTP-only cookie
-    res.cookie('admin_session', sessionId, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-      path: '/'
-    });
-
-    return res.json({
-      success: true,
-      token: sessionId,
-      user: adminUser,
-      message: 'Admin authentication successful'
-    });
   });
 
   // Verify Admin Session
   app.get('/api/admin/session', (req: Request, res: Response) => {
-    const cookieToken = req.cookies?.admin_session;
-    const headerToken = req.headers.authorization?.replace(/^Bearer\s+/i, '') || (req.headers['x-admin-session'] as string);
-    const token = cookieToken || headerToken;
+    try {
+      res.setHeader('Content-Type', 'application/json');
+      const cookieToken = req.cookies?.admin_session;
+      const headerToken = req.headers.authorization?.replace(/^Bearer\s+/i, '') || (req.headers['x-admin-session'] as string);
+      const token = cookieToken || headerToken;
 
-    if (!token || !adminSessions.has(token)) {
-      return res.status(401).json({
+      if (!token || !adminSessions.has(token)) {
+        return res.status(401).json({
+          authenticated: false,
+          error: 'No active admin session found'
+        });
+      }
+
+      const session = adminSessions.get(token)!;
+      if (session.expiresAt < Date.now()) {
+        adminSessions.delete(token);
+        res.clearCookie('admin_session', { path: '/' });
+        return res.status(401).json({
+          authenticated: false,
+          error: 'Admin session has expired'
+        });
+      }
+
+      return res.status(200).json({
+        authenticated: true,
+        user: session.user,
+        token: session.sessionId
+      });
+    } catch (err: any) {
+      console.error('Admin Session Verification Error:', err);
+      return res.status(500).json({
         authenticated: false,
-        error: 'No active admin session found'
+        error: 'Failed to verify session'
       });
     }
-
-    const session = adminSessions.get(token)!;
-    if (session.expiresAt < Date.now()) {
-      adminSessions.delete(token);
-      res.clearCookie('admin_session', { path: '/' });
-      return res.status(401).json({
-        authenticated: false,
-        error: 'Admin session has expired'
-      });
-    }
-
-    return res.json({
-      authenticated: true,
-      user: session.user,
-      token: session.sessionId
-    });
   });
 
   // Admin Logout
   app.post('/api/admin/logout', (req: Request, res: Response) => {
-    const cookieToken = req.cookies?.admin_session;
-    const headerToken = req.headers.authorization?.replace(/^Bearer\s+/i, '') || (req.headers['x-admin-session'] as string);
-    const token = cookieToken || headerToken;
+    try {
+      res.setHeader('Content-Type', 'application/json');
+      const cookieToken = req.cookies?.admin_session;
+      const headerToken = req.headers.authorization?.replace(/^Bearer\s+/i, '') || (req.headers['x-admin-session'] as string);
+      const token = cookieToken || headerToken;
 
-    if (token && adminSessions.has(token)) {
-      adminSessions.delete(token);
+      if (token && adminSessions.has(token)) {
+        adminSessions.delete(token);
+      }
+
+      res.clearCookie('admin_session', { path: '/' });
+      return res.status(200).json({
+        success: true,
+        message: 'Admin logged out successfully'
+      });
+    } catch (err: any) {
+      console.error('Admin Logout Error:', err);
+      return res.status(500).json({
+        success: false,
+        error: 'Logout error occurred'
+      });
     }
+  });
 
-    res.clearCookie('admin_session', { path: '/' });
-    return res.json({
-      success: true,
-      message: 'Admin logged out successfully'
-    });
+  // ==========================================
+  // 0.1 SECURE RESELLER AUTHENTICATION
+  // ==========================================
+
+  // Reseller Login Endpoint (/api/reseller/login)
+  app.post('/api/reseller/login', (req: Request, res: Response) => {
+    try {
+      res.setHeader('Content-Type', 'application/json');
+      const { identifier, phone, email, name, password } = req.body || {};
+
+      const rawInput = (identifier || email || phone || name || '').toString().trim();
+      if (!rawInput) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please enter your reseller Name, Phone number, or Email address.'
+        });
+      }
+
+      const cleanPhone = normalizeBDPhone(rawInput);
+      const lowerInput = rawInput.toLowerCase();
+
+      // Look up user in database
+      const existingUser = db.users.find(u => {
+        const uPhone = normalizeBDPhone(u.phone);
+        const uEmail = (u.email || '').toLowerCase();
+        const uName = (u.name || '').toLowerCase();
+
+        return (
+          (cleanPhone && uPhone === cleanPhone) ||
+          uEmail === lowerInput ||
+          uName === lowerInput
+        );
+      });
+
+      if (existingUser) {
+        // 1. Check if user is an Admin trying to log into the Reseller Portal
+        if (existingUser.role === 'admin') {
+          return res.status(403).json({
+            success: false,
+            error: 'This account has Administrator privileges. Please use the Admin Login portal at /admin/login.'
+          });
+        }
+
+        // 2. Check if reseller account is deactivated / disabled
+        if (existingUser.status === 'disabled') {
+          return res.status(403).json({
+            success: false,
+            error: 'Account deactivated. Please contact your system Administrator.'
+          });
+        }
+
+        // 3. Authenticate active reseller
+        const sessionId = 'res_sess_' + crypto.randomBytes(32).toString('hex');
+        const expiresAt = Date.now() + 14 * 24 * 60 * 60 * 1000; // 14 days
+
+        resellerSessions.set(sessionId, {
+          sessionId,
+          user: existingUser,
+          createdAt: Date.now(),
+          expiresAt
+        });
+
+        res.cookie('reseller_session', sessionId, {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === 'production',
+          sameSite: 'lax',
+          maxAge: 14 * 24 * 60 * 60 * 1000,
+          path: '/'
+        });
+
+        return res.status(200).json({
+          success: true,
+          token: sessionId,
+          user: existingUser,
+          message: 'Reseller authentication successful'
+        });
+      }
+
+      // If user does not exist yet:
+      // If it's a valid BD phone number or valid name/email, register a new active reseller
+      let assignedPhone = cleanPhone;
+      if (!isValidBDPhone(cleanPhone)) {
+        // If not a valid phone number, check if input was name/email and generate/request
+        if (rawInput.includes('@')) {
+          assignedPhone = `017${Math.floor(10000000 + Math.random() * 90000000)}`;
+        } else {
+          return res.status(400).json({
+            success: false,
+            error: 'Account not found. Please provide a registered name, email, or a valid 11-digit BD phone number.'
+          });
+        }
+      }
+
+      const newUser: User = {
+        uid: `usr-reseller-${Date.now()}`,
+        name: rawInput.includes('@') ? rawInput.split('@')[0] : `Reseller ${assignedPhone.slice(-4)}`,
+        phone: assignedPhone,
+        email: rawInput.includes('@') ? rawInput : `${assignedPhone}@reseller.hub`,
+        role: 'reseller',
+        status: 'active',
+        createdAt: new Date().toISOString()
+      };
+
+      db.users.push(newUser);
+      saveDatabase(db);
+
+      const sessionId = 'res_sess_' + crypto.randomBytes(32).toString('hex');
+      const expiresAt = Date.now() + 14 * 24 * 60 * 60 * 1000;
+
+      resellerSessions.set(sessionId, {
+        sessionId,
+        user: newUser,
+        createdAt: Date.now(),
+        expiresAt
+      });
+
+      res.cookie('reseller_session', sessionId, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 14 * 24 * 60 * 60 * 1000,
+        path: '/'
+      });
+
+      return res.status(200).json({
+        success: true,
+        token: sessionId,
+        user: newUser,
+        message: 'Reseller account registered and logged in'
+      });
+    } catch (err: any) {
+      console.error('Reseller Login Error:', err);
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Server error during reseller authentication'
+      });
+    }
+  });
+
+  // Verify Reseller Session (/api/reseller/session)
+  app.get('/api/reseller/session', (req: Request, res: Response) => {
+    try {
+      res.setHeader('Content-Type', 'application/json');
+      const cookieToken = req.cookies?.reseller_session;
+      const headerToken = req.headers.authorization?.replace(/^Bearer\s+/i, '') || (req.headers['x-reseller-session'] as string);
+      const token = cookieToken || headerToken;
+
+      if (!token || !resellerSessions.has(token)) {
+        return res.status(401).json({
+          authenticated: false,
+          error: 'No active reseller session found'
+        });
+      }
+
+      const session = resellerSessions.get(token)!;
+      if (session.expiresAt < Date.now()) {
+        resellerSessions.delete(token);
+        res.clearCookie('reseller_session', { path: '/' });
+        return res.status(401).json({
+          authenticated: false,
+          error: 'Reseller session has expired'
+        });
+      }
+
+      // Check current status in DB
+      const dbUser = db.users.find(u => u.uid === session.user.uid);
+      if (dbUser && dbUser.status === 'disabled') {
+        resellerSessions.delete(token);
+        res.clearCookie('reseller_session', { path: '/' });
+        return res.status(403).json({
+          authenticated: false,
+          error: 'Account deactivated. Please contact your system Administrator.'
+        });
+      }
+
+      return res.status(200).json({
+        authenticated: true,
+        user: dbUser || session.user,
+        token: session.sessionId
+      });
+    } catch (err: any) {
+      console.error('Reseller Session Verification Error:', err);
+      return res.status(500).json({
+        authenticated: false,
+        error: 'Failed to verify reseller session'
+      });
+    }
+  });
+
+  // Reseller Logout (/api/reseller/logout)
+  app.post('/api/reseller/logout', (req: Request, res: Response) => {
+    try {
+      res.setHeader('Content-Type', 'application/json');
+      const cookieToken = req.cookies?.reseller_session;
+      const headerToken = req.headers.authorization?.replace(/^Bearer\s+/i, '') || (req.headers['x-reseller-session'] as string);
+      const token = cookieToken || headerToken;
+
+      if (token && resellerSessions.has(token)) {
+        resellerSessions.delete(token);
+      }
+
+      res.clearCookie('reseller_session', { path: '/' });
+      return res.status(200).json({
+        success: true,
+        message: 'Reseller logged out successfully'
+      });
+    } catch (err: any) {
+      console.error('Reseller Logout Error:', err);
+      return res.status(500).json({
+        success: false,
+        error: 'Logout error occurred'
+      });
+    }
   });
 
   // 1. AUTHENTICATION & USERS
@@ -1062,6 +1319,22 @@ Respond with STRICT JSON only in this format:
     };
 
     res.json(stats);
+  });
+
+  // --- API 404 & ERROR HANDLING (Prevents HTML response from falling through) ---
+  app.all('/api/*', (req: Request, res: Response) => {
+    res.status(404).json({
+      success: false,
+      error: `API endpoint ${req.method} ${req.originalUrl} not found`
+    });
+  });
+
+  app.use('/api', (err: any, req: Request, res: Response, next: NextFunction) => {
+    console.error('Unhandled API Error:', err);
+    res.status(err.status || 500).json({
+      success: false,
+      error: err?.message || 'An internal server error occurred'
+    });
   });
 
   // --- VITE MIDDLEWARE SETUP ---

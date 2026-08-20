@@ -15,7 +15,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   XCircle,
-  Clock
+  Clock,
+  Download
 } from 'lucide-react';
 
 export const AdminOrdersManager: React.FC = () => {
@@ -26,6 +27,7 @@ export const AdminOrdersManager: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [orderTypeFilter, setOrderTypeFilter] = useState<string>('all');
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
 
   // Edit status modal
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
@@ -56,6 +58,94 @@ export const AdminOrdersManager: React.FC = () => {
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     fetchOrders();
+  };
+
+  const handleDownloadCSV = () => {
+    if (!orders || orders.length === 0) {
+      alert('No orders available to export.');
+      return;
+    }
+
+    setIsExporting(true);
+    try {
+      const headers = [
+        'Order ID',
+        'Date',
+        'Order Type',
+        'Status',
+        'Reseller Name',
+        'Reseller Phone',
+        'Customer Name',
+        'Customer Phone',
+        'District',
+        'Delivery Location',
+        'Products',
+        'Total Quantity',
+        'Delivery Charge (BDT)',
+        'COD Amount (BDT)',
+        'Product Cost (BDT)',
+        'Packaging Cost (BDT)',
+        'Delivery Cost (BDT)',
+        'Profit Before Ad (BDT)',
+        'Courier Tracking Code',
+        'Notes'
+      ];
+
+      const escapeCSV = (val: any) => {
+        if (val === undefined || val === null) return '""';
+        const str = String(val).replace(/"/g, '""');
+        return `"${str}"`;
+      };
+
+      const rows = orders.map((order) => {
+        const dateStr = new Date(order.createdAt).toISOString().replace('T', ' ').substring(0, 19);
+        const productsSummary = (order.products || [])
+          .map((p) => `${p.name} (Qty: ${p.qty}, Price: ${p.unitPrice})`)
+          .join(' | ');
+        const totalQty = (order.products || []).reduce((sum, p) => sum + (p.qty || 1), 0);
+
+        return [
+          escapeCSV(order.orderId),
+          escapeCSV(dateStr),
+          escapeCSV(order.orderType),
+          escapeCSV(order.status),
+          escapeCSV(order.resellerName || ''),
+          escapeCSV(order.resellerPhone || ''),
+          escapeCSV(order.customer?.name || ''),
+          escapeCSV(order.customer?.phone || ''),
+          escapeCSV(order.customer?.district || ''),
+          escapeCSV(order.customer?.location || ''),
+          escapeCSV(productsSummary),
+          escapeCSV(totalQty),
+          escapeCSV(order.deliveryCharge || 0),
+          escapeCSV(order.codAmount || 0),
+          escapeCSV(order.productCost || 0),
+          escapeCSV(order.packagingCost || 0),
+          escapeCSV(order.deliveryCost || 0),
+          escapeCSV(order.profitBeforeAd || 0),
+          escapeCSV(order.trackingCode || ''),
+          escapeCSV(order.notes || '')
+        ].join(',');
+      });
+
+      const csvContent = [headers.join(','), ...rows].join('\r\n');
+      const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const dateTag = new Date().toISOString().split('T')[0];
+      const filterTag = statusFilter !== 'all' ? `_${statusFilter}` : '';
+      link.setAttribute('href', url);
+      link.setAttribute('download', `orders_report_${dateTag}${filterTag}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Error generating CSV:', err);
+      alert('Failed to generate CSV export.');
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const handleCopyInvoice = async (order: Order) => {
@@ -141,13 +231,27 @@ export const AdminOrdersManager: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={fetchOrders}
-          className="p-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 border border-gray-200 transition-colors self-start sm:self-auto"
-          title="Refresh Orders"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-indigo-600' : ''}`} />
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            id="btn-download-orders-csv"
+            onClick={handleDownloadCSV}
+            disabled={orders.length === 0 || isExporting}
+            className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs border border-emerald-300 flex items-center gap-1.5 transition-all active:scale-95 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Export current filtered orders to CSV report"
+          >
+            <Download className="w-4 h-4 text-emerald-600" />
+            <span>{isExporting ? 'Exporting...' : 'Download CSV'}</span>
+          </button>
+
+          <button
+            onClick={fetchOrders}
+            className="p-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 border border-gray-200 transition-colors"
+            title="Refresh Orders"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-indigo-600' : ''}`} />
+          </button>
+        </div>
       </div>
 
       {/* Filters and Search */}
@@ -201,7 +305,7 @@ export const AdminOrdersManager: React.FC = () => {
       </div>
 
       {/* Orders Table */}
-      <div className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 text-gray-900 shadow-xs">
+      <div className="admin-orders-table bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 text-gray-900 shadow-xs">
         {loading ? (
           <div className="py-12 text-center text-gray-400">
             <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600" />
@@ -215,7 +319,7 @@ export const AdminOrdersManager: React.FC = () => {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="admin-orders-table w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-gray-200 text-gray-500 font-semibold text-[11px] uppercase tracking-wider bg-gray-50/50">
                   <th className="py-2.5 px-3">Order ID & Date</th>
