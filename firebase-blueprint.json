@@ -1,0 +1,122 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile with role management for Admins and Resellers",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "reseller"] },
+        "status": { "type": "string", "enum": ["active", "disabled"] },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["uid", "name", "phone", "role", "status"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Product catalog with cost, selling price, packaging cost and default profit",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 200 },
+        "sku": { "type": "string", "maxLength": 64 },
+        "cost": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "packagingCost": { "type": "number" },
+        "profitBeforeAd": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "inactive"] }
+      },
+      "required": ["id", "name", "cost", "sellingPrice", "packagingCost", "profitBeforeAd", "status"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order created by a reseller with snapshot prices and status tracking",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 64 },
+        "resellerId": { "type": "string", "maxLength": 128 },
+        "resellerName": { "type": "string", "maxLength": 120 },
+        "customer": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string", "maxLength": 120 },
+            "phone": { "type": "string", "maxLength": 20 },
+            "location": { "type": "string", "maxLength": 300 },
+            "district": { "type": "string", "maxLength": 64 },
+            "area": { "type": "string", "maxLength": 100 }
+          }
+        },
+        "products": {
+          "type": "array"
+        },
+        "deliveryCharge": { "type": "number" },
+        "codAmount": { "type": "number" },
+        "orderType": { "type": "string", "enum": ["direct", "followup"] },
+        "profitBeforeAd": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "in_review", "courier_shipped", "delivered", "cancelled", "returned"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["orderId", "resellerId", "customer", "products", "deliveryCharge", "codAmount", "orderType", "profitBeforeAd", "status", "createdAt"]
+    },
+    "AdSpend": {
+      "title": "AdSpend",
+      "description": "Daily ad spend record assigned to a reseller",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "resellerId": { "type": "string", "maxLength": 128 },
+        "resellerName": { "type": "string", "maxLength": 120 },
+        "date": { "type": "string", "maxLength": 30 },
+        "platform": { "type": "string", "maxLength": 50 },
+        "amount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["id", "resellerId", "date", "platform", "amount"]
+    },
+    "DailyReport": {
+      "title": "DailyReport",
+      "description": "Daily work time and performance report submitted by a reseller",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "resellerId": { "type": "string", "maxLength": 128 },
+        "resellerName": { "type": "string", "maxLength": 120 },
+        "date": { "type": "string", "maxLength": 30 },
+        "startTime": { "type": "string", "maxLength": 20 },
+        "endTime": { "type": "string", "maxLength": 20 },
+        "totalSales": { "type": "number" },
+        "totalAdSpend": { "type": "number" },
+        "totalOrdersCount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "resellerId", "date", "startTime", "endTime", "totalSales", "totalAdSpend"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Store application users and roles"
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Product catalog with pricing and costs"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "All customer orders submitted by resellers"
+    },
+    "/ad_spend/{spendId}": {
+      "schema": { "$ref": "#/entities/AdSpend" },
+      "description": "Marketing ad spend entries"
+    },
+    "/daily_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/DailyReport" },
+      "description": "Reseller shift and daily activity reports"
+    }
+  }
+}

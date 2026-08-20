@@ -1,0 +1,6 @@
+{
+  "name": "Reseller Hub - Bangladesh E-Commerce & Reseller Management",
+  "description": "Production-ready mobile-first reseller order entry with smart text parser, Bangladesh phone validation, Steadfast courier fraud check, profit tracking, and admin SaaS control panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
