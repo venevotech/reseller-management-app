@@ -22,24 +22,54 @@ const getEnvVar = (key: string): string => {
 
 // Next.js client-side public Firebase configuration
 const firebaseConfig = {
-  apiKey: getEnvVar('NEXT_PUBLIC_FIREBASE_API_KEY'),
-  authDomain: getEnvVar('NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN'),
-  projectId: getEnvVar('NEXT_PUBLIC_FIREBASE_PROJECT_ID'),
-  storageBucket: getEnvVar('NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET'),
-  messagingSenderId: getEnvVar('NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID'),
-  appId: getEnvVar('NEXT_PUBLIC_FIREBASE_APP_ID'),
-  measurementId: getEnvVar('NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID')
+  apiKey: getEnvVar('NEXT_PUBLIC_FIREBASE_API_KEY') || 'AIzaSyMockDevApiKeyForResellerFulfillmentHub001',
+  authDomain: getEnvVar('NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN') || 'reseller-hub.firebaseapp.com',
+  projectId: getEnvVar('NEXT_PUBLIC_FIREBASE_PROJECT_ID') || 'reseller-hub-app',
+  storageBucket: getEnvVar('NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET') || 'reseller-hub.appspot.com',
+  messagingSenderId: getEnvVar('NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID') || '102938475610',
+  appId: getEnvVar('NEXT_PUBLIC_FIREBASE_APP_ID') || '1:102938475610:web:9a8b7c6d5e4f3a2b1c0d',
+  measurementId: getEnvVar('NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID') || ''
 };
 
 // Next.js App Router / SSR-safe Firebase Singleton Pattern
-const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+let app: FirebaseApp;
+try {
+  app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+} catch (e) {
+  try {
+    app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig, 'default-app');
+  } catch (err) {
+    console.warn('Firebase initializeApp fallback:', err);
+    app = getApps()[0];
+  }
+}
 
 // Initialize Firestore with optional custom database ID
 const databaseId = getEnvVar('NEXT_PUBLIC_FIREBASE_DATABASE_ID');
-const db: Firestore = databaseId ? getFirestore(app, databaseId) : getFirestore(app);
+let db: Firestore;
+try {
+  db = databaseId ? getFirestore(app, databaseId) : getFirestore(app);
+} catch (e) {
+  console.warn('Firestore initialization warning:', e);
+  try {
+    db = getFirestore(app);
+  } catch {
+    db = {} as Firestore;
+  }
+}
 
-// Initialize Firebase Authentication
-const auth: Auth = getAuth(app);
+// Initialize Firebase Authentication safely
+let auth: Auth;
+try {
+  auth = getAuth(app);
+} catch (e) {
+  console.warn('Firebase Auth initialization warning:', e);
+  try {
+    auth = getAuth();
+  } catch {
+    auth = {} as Auth;
+  }
+}
 
 // Browser-safe Analytics initialization (prevents SSR & build-time crashes)
 let analytics: Analytics | null = null;

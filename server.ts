@@ -563,11 +563,14 @@ async function startServer() {
     return res.json({ user: newUser, role: 'reseller' });
   });
 
-  app.get('/api/users', (req: Request, res: Response) => {
+  // 1. USERS & RESELLERS CRUD (/api/users and /api/admin/resellers)
+  app.get(['/api/users', '/api/admin/resellers'], (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
     res.json(db.users);
   });
 
-  app.post('/api/users', (req: Request, res: Response) => {
+  app.post(['/api/users', '/api/admin/resellers'], (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
     const { name, phone, email, role, status } = req.body;
     if (!name || !phone) {
       return res.status(400).json({ error: 'Name and phone are required' });
@@ -592,7 +595,8 @@ async function startServer() {
     res.status(201).json(newUser);
   });
 
-  app.put('/api/users/:uid', (req: Request, res: Response) => {
+  app.put(['/api/users/:uid', '/api/admin/resellers/:uid'], (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
     const { uid } = req.params;
     const { name, phone, email, role, status } = req.body;
     const index = db.users.findIndex(u => u.uid === uid);
@@ -613,7 +617,8 @@ async function startServer() {
     res.json(db.users[index]);
   });
 
-  app.delete('/api/users/:uid', (req: Request, res: Response) => {
+  app.delete(['/api/users/:uid', '/api/admin/resellers/:uid'], (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
     const { uid } = req.params;
     const index = db.users.findIndex(u => u.uid === uid);
     if (index === -1) {
@@ -625,11 +630,13 @@ async function startServer() {
   });
 
   // 2. PRODUCTS CRUD
-  app.get('/api/products', (req: Request, res: Response) => {
+  app.get(['/api/products', '/api/admin/products'], (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
     res.json(db.products);
   });
 
-  app.post('/api/products', (req: Request, res: Response) => {
+  app.post(['/api/products', '/api/admin/products'], (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
     const { name, sku, cost, sellingPrice, packagingCost, status, isDefault } = req.body;
     if (!name || cost === undefined || sellingPrice === undefined) {
       return res.status(400).json({ error: 'Name, cost, and selling price are required' });
@@ -661,7 +668,8 @@ async function startServer() {
     res.status(201).json(newProduct);
   });
 
-  app.put('/api/products/:id', (req: Request, res: Response) => {
+  app.put(['/api/products/:id', '/api/admin/products/:id'], (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
     const { id } = req.params;
     const { name, sku, cost, sellingPrice, packagingCost, status, isDefault } = req.body;
     const index = db.products.findIndex(p => p.id === id);
